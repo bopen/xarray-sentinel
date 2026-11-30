@@ -7,6 +7,9 @@ Fewer required dependencies: opening the products needs neither `scipy` nor `zar
 ### New features
 
 - Add the `s3` extra to read the products from S3 object stores.
+- `to-eopf-zarr` compresses the GRD and SLC measurements with Blosc zstd with byte
+  shuffle at level 7, ~15% and ~20% smaller than with the zarr default codec, set the
+  level with `--compression-level`. It needs zarr 3.
 - Run the tests on Windows and macOS as well as on Linux in the CI: they are tested
   platforms.
 
