@@ -109,6 +109,10 @@ metadata reading only the manifest.
     uvx xarray-sentinel info S1A_IW_SLC__1SDV_....SAFE
 ```
 
+The GRD and SLC measurements are compressed with Blosc zstd with byte shuffle at level 7,
+the smallest on disk for reading the products from S3 but slow to write, set a lower
+`--compression-level` for a faster conversion.
+
 The source may be any local or *fsspec* URL path. Reading from the Copernicus Data
 Space Ecosystem S3 store needs the `s3` extra and the `.env` file
 with your [CDSE S3 credentials](https://eodata-s3keysmanager.dataspace.copernicus.eu/panel/s3-credentials) as described [here](https://github.com/bopen/xarray-sentinel/blob/main/.env.in):
