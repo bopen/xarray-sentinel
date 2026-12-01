@@ -1,3 +1,4 @@
+import io
 import pathlib
 
 import pytest
@@ -211,3 +212,39 @@ def test_build_root_stac_discovery() -> None:
     assert item["stac_extensions"] == eopf_metadata.STAC_EXTENSIONS
     assert item["properties"]["sar:instrument_mode"] == "IW"
     assert item["properties"]["sar:polarizations"] == ["VV", "VH"]
+
+
+@pytest.mark.parametrize(
+    "category,expected_timeliness",
+    [
+        ("NRT-10m", "PT10M"),
+        ("NRT-1h", "PT1H"),
+        ("NRT-3h", "PT3H"),
+        ("Fast-24h", "PT24H"),
+        ("Off-line", None),
+        ("Reprocessing", None),
+    ],
+)
+def test_build_stac_discovery_timeliness(
+    category: str, expected_timeliness: str | None
+) -> None:
+    manifest_text = (
+        (SLC_IW / "manifest.safe")
+        .read_text()
+        .replace(
+            "<s1sarl1:productTimelinessCategory>NRT-3h</s1sarl1:productTimelinessCategory>",
+            f"<s1sarl1:productTimelinessCategory>{category}</s1sarl1:productTimelinessCategory>",
+        )
+    )
+    item = eopf_metadata.build_stac_discovery(
+        "test", io.BytesIO(manifest_text.encode())
+    )
+
+    validator = stac_validator.StacValidate(schema_map=STAC_SCHEMA_MAP)
+    assert validator.validate_dict(item), validator.message
+    if expected_timeliness is None:
+        assert "product:timeliness" not in item["properties"]
+        assert "product:timeliness_category" not in item["properties"]
+    else:
+        assert item["properties"]["product:timeliness_category"] == category
+        assert item["properties"]["product:timeliness"] == expected_timeliness

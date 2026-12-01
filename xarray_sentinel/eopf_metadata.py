@@ -129,7 +129,12 @@ def build_other_metadata(
     return other_metadata
 
 
-PRODUCT_TIMELINESS = {"Fast-24h": "PT24H", "NRT-3h": "PT3H"}
+PRODUCT_TIMELINESS = {
+    "NRT-10m": "PT10M",
+    "NRT-1h": "PT1H",
+    "NRT-3h": "PT3H",
+    "Fast-24h": "PT24H",
+}
 # the view extension requires at least one view: field, only the annotation has one
 STAC_VIEW_EXTENSION = "https://stac-extensions.github.io/view/v1.1.0/schema.json"
 STAC_EXTENSIONS = [
@@ -208,8 +213,6 @@ def build_stac_discovery(
         ],
         "constellation": "sentinel-1",
         "product:type": make_product_type(mode, product_type),
-        "product:timeliness_category": timeliness_category,
-        "product:timeliness": PRODUCT_TIMELINESS[timeliness_category],
         "processing:datetime": processing.attrib["stop"] + "Z",
         "processing:facility": facility.attrib["name"],
         "processing:software": {software.attrib["name"]: software.attrib["version"]},
@@ -236,6 +239,9 @@ def build_stac_discovery(
         ),
         "eopf:datatake_id": esa_safe.findtext(manifest, ".//s1sarl1:missionDataTakeID"),
     }
+    if timeliness_category in PRODUCT_TIMELINESS:
+        properties["product:timeliness_category"] = timeliness_category
+        properties["product:timeliness"] = PRODUCT_TIMELINESS[timeliness_category]
     if annotation is not None:
         product_information = esa_safe.get_tag(
             annotation, "generalAnnotation/productInformation"
