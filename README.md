@@ -30,10 +30,8 @@ and a command line tool with the following functionalities:
   Doppler centroid estimation and more
 - reads uncompressed and compressed SAFE data products on the local computer or
   on a network via [*fsspec*](https://filesystem-spec.readthedocs.io):
-  metadata is read through *fsspec* on any filesystem, while measurements require a
-  URL scheme that *rasterio* / *GDAL* opens natively (e.g. `http(s)`, `s3`, `gs`, `az`);
-  measurements on other filesystems, such as `zip` or chained caching filesystems,
-  are currently broken (see [#127](https://github.com/bopen/xarray-sentinel/issues/127))
+  metadata is read through *fsspec*. With *rasterio* 1.5 or later, measurements
+  can also be read from ZIP archives and in-memory filesystems
 - supports larger-than-memory and distributed data access via [*Dask*](https://dask.org) and
   [*rioxarray*](https://vylor.github.io/rioxarray/) /
   [*rasterio*](https://rasterio.readthedocs.io) / [*GDAL*](https://gdal.org)
@@ -487,17 +485,13 @@ Attributes: ...
 
 ### Advanced data access via fsspec
 
-**Metadata is read through *fsspec* on any filesystem. Measurement data, instead, can
-only be read from URL schemes that *rasterio* / *GDAL* opens natively (e.g. `http(s)`,
-`s3`, `gs`, `az`): this covers the common remote access cases, such as the Copernicus
-Data Space S3 store, but not compressed or chained filesystems like `zip://` or
-`simplecache::`. See [#127](https://github.com/bopen/xarray-sentinel/issues/127).**
+Metadata is read through *fsspec*. For measurements, *xarray-sentinel* first
+tries the native *rasterio* / *GDAL* URL handler, including for the Copernicus
+Data Space S3 store. If GDAL cannot open the URL, *rasterio* 1.5 or later can
+use the original *fsspec* filesystem to read the TIFF. This also works with
+`zip://`, `memory://` and cached filesystems that support seeking.
 
-*xarray-sentinel* can read data from a variety of data stores including local file
-systems, network file systems and cloud object stores, and metadata also from
-compressed file formats like Zip.
-This is done by passing *fsspec* compatible URLs to `xr.open_dataset` and optionally
-the `storage_options` keyword argument.
+Pass an *fsspec* URL to `xr.open_dataset` and supply `storage_options` if needed.
 
 For example you can open a product directly from a zip file with:
 

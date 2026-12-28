@@ -547,22 +547,27 @@ def open_rasterio_dataarray(
     fs: fsspec.AbstractFileSystem | None,
     **kwargs: Any,
 ) -> xr.DataArray:
-    kwargs = {"lock": False} | kwargs
-    # fsspec needs rasterio >= 1.3.0, but we allow earlier rasterio versions for local files
+    native_kwargs = {"lock": False} | kwargs
     if fs is None or isinstance(fs, fsspec.implementations.local.LocalFileSystem):
         try:
-            arr = xr.open_dataarray(measurement, engine="rasterio", **kwargs)
+            return xr.open_dataarray(measurement, engine="rasterio", **native_kwargs)
         except rasterio.RasterioIOError as ex:
             if "No such file" in str(ex):
                 raise FileNotFoundError(str(ex)) from ex
             raise
-    else:
-        # FIXME: rioxarray / rasterio do not support opening a file object any more, so
-        #   full fsspec support via `fs.open(measurement)` is now broken and we fall back
-        #   to hope that rasterio remote protocols works with fsspec urlpaths
-        maybe_rasterio_urlpath = fs.unstrip_protocol(measurement)
-        arr = xr.open_dataarray(maybe_rasterio_urlpath, engine="rasterio", **kwargs)
-    return arr
+
+    url = fs.unstrip_protocol(measurement)
+    try:
+        return xr.open_dataarray(url, engine="rasterio", **native_kwargs)
+    except rasterio.RasterioIOError:
+        # Earlier rasterio versions cannot share an opener across Dask threads.
+        if tuple(map(int, rasterio.__version__.split(".")[:2])) < (1, 5):
+            raise
+
+    # The URL alone can lose the archive or backing store. Keep rioxarray's
+    # default lock since fsspec may share a file position between readers.
+    open_kwargs = {"opener": fs} | kwargs.pop("open_kwargs", {})
+    return xr.open_dataarray(url, engine="rasterio", open_kwargs=open_kwargs, **kwargs)
 
 
 def make_azimuth_time(
@@ -1076,7 +1081,9 @@ def open_sentinel1_dataset(
         ds.attrs["subgroups"] = subgroups
 
     if group.count("/") == 1 and burst_index is not None:
+        close = ds.close
         ds = crop_burst_dataset(ds, burst_index=burst_index, gcp=gcp)
+        ds.set_close(close)
 
     conventions.update_attributes(ds, group=metadata)
 
