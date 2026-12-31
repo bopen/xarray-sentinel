@@ -51,7 +51,7 @@ GRD_IW_VV_annotation = (
 )
 
 
-def test_get_fs_path() -> None:
+def test_get_fs_path(tmp_path: pathlib.Path) -> None:
     fs, path = sentinel1.get_fs_path(SLC_IW)
 
     assert isinstance(fs, fsspec.AbstractFileSystem)
@@ -62,11 +62,17 @@ def test_get_fs_path() -> None:
     assert fs2 is fs
     assert path2 is path
 
-    with pytest.raises(ValueError):
-        sentinel1.get_fs_path("dummy*")
+    pattern = tmp_path / "*.safe"
+    with pytest.raises(ValueError, match="file or object not found"):
+        sentinel1.get_fs_path(pattern)
 
-    with pytest.raises(ValueError):
-        sentinel1.get_fs_path("*")
+    manifest = tmp_path / "manifest.safe"
+    manifest.touch()
+    assert sentinel1.get_fs_path(pattern)[1] == manifest.as_posix()
+
+    (tmp_path / "another.safe").touch()
+    with pytest.raises(ValueError, match="multiple files or objects found"):
+        sentinel1.get_fs_path(pattern)
 
 
 def test_open_dataset_zip_metadata() -> None:
