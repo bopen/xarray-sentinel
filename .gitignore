@@ -1,6 +1,6 @@
 # project specific
-benchmarks/data/
-benchmarks/output/
+benchmarks/data
+benchmarks/output
 
 # generated
 version.py
