@@ -163,7 +163,9 @@ All EOPF groups except orbit and attitude also stack the polarisations along
 
 ## EOPF quirks
 
-What we do in each case follows the decisions above.
+What we do in each case follows the decisions above. Checked against `eopf` 3.1.0 with
+`eopf-safe` 1.0.0rc1, the plugin that took over the SAFE conversion. The quirks fixed
+there are marked and kept, as the other sections refer to them by number.
 
 1. GCP `azimuth_time` is linear in `line` between the first and last product line times
    and ignores burst timing. In IW SLC it is up to ~300 ms (~2 km) away from the
@@ -173,28 +175,28 @@ What we do in each case follows the decisions above.
    order d0, d1, d2, so `(c * x**c.degree).sum("degree")` is wrong. We label `[0, 1, 2]`.
 1. `fine_dce_azimuth_start_time` and `fine_dce_azimuth_stop_time` are bool, with the
    `long_name` of `data_dc_rms_error_above_threshold`. We store datetimes.
-1. TOPS burst `azimuth_time` spans `lines_per_burst * azimuth_time_interval` over
-   `lines_per_burst` points: the last line is one interval (~2 ms) late, times are
-   encoded in µs. We use `start + k * azimuth_time_interval` in ns, as
-   `crop_burst_dataset` does.
+1. Fixed in 3.1.0: TOPS burst `azimuth_time` spanned
+   `lines_per_burst * azimuth_time_interval` over `lines_per_burst` points, the last
+   line was one interval (~2 ms) late. Times are encoded in µs, still so in the 3.1.0
+   GRDs. We use `start + k * azimuth_time_interval` in ns, as `crop_burst_dataset` does.
 1. The name token `N` applies the S1A relative orbit formula to all platforms: S1C
    absolute orbit 7902 gives `045`, `sat:relative_orbit` is 31. It is an identifier, so
    we reproduce it.
 1. `noise_azimuth`: blocks of a swath are concatenated keeping the first and last line
    and sample of the first block only, the EW GRD has 5 entries for its 21 blocks. Times
-   are off as the linear grid of quirk 1, up to 378 ms in the EW SLC. From reading the
-   code, not checked on data: all swath columns share the `azimuth_time` of the last
-   swath (GRD has several). We use the burst-aware times of the
-   measurement grid and keep one `swath` entry per block, aligned on their lines, with
-   its own first and last line and sample: a swath label repeats when it has several
-   blocks.
+   are off as the linear grid of quirk 1, up to 378 ms in the EW SLC. All swath columns
+   share the `azimuth_time` of the last swath (GRD has several), up to 440 lines off in
+   the EW GRD. We use the burst-aware times of the measurement grid and keep one `swath`
+   entry per block, aligned on their lines, with its own first and last line and sample:
+   a swath label repeats when it has several blocks.
 1. Wrong `long_name`s, e.g. `doppler_centroid/azimuth_time` "of terrain height
    measurement" and `noise_range/line` "image pixel".
 1. `stac_discovery`, the CPM mapping and formatters:
-   - `id` is the product class description, the same for all items. We use the node
-     name.
-   - `bbox` is `[max_lon, min_lat, min_lon, max_lat]` of the whole product footprint
-     while `geometry` is the burst footprint. We use `[min_lon, min_lat, max_lon, max_lat]` of `geometry`.
+   - `id` was the product class description, in 3.1.0 it is the SAFE name, the same for
+     all the burst nodes. We use the node name.
+   - Fixed in 3.1.0: `bbox` was `[max_lon, min_lat, min_lon, max_lat]` of the whole
+     product footprint while `geometry` is the burst footprint. We use
+     `[min_lon, min_lat, max_lon, max_lat]` of `geometry`.
    - `provider` instead of the STAC `providers`.
    - `processing:datetime` is the acquisition time, `processing:version` the CPM mapping
      version. We use the processing stop time and the IPF version.
@@ -202,25 +204,27 @@ What we do in each case follows the decisions above.
    - `sar:relative_burst` needs the SAR extension v1.3.1, the CPM declares v1.3.0.
    - the eopf extension URL does not exist, we use
      `https://cs-si.github.io/eopf-stac-extension/v1.2.0/schema.json`.
-   - `detectionPerformed` and `thermalNoiseCorrectionPerformed` are non-STAC top-level
-     keys, already in `other_metadata`, we drop them. `links` points to a Zarr v2
-     `.zattrs.json`, we use none.
+   - Fixed in 3.1.0: `detectionPerformed` and `thermalNoiseCorrectionPerformed` were
+     non-STAC top-level keys, already in `other_metadata`, we drop them.
+   - `links` points to a Zarr v2 `.zattrs.json`, we use none.
    - `eopf:instrument_mode` duplicates `sar:instrument_mode`, we drop it.
-1. `processing_history` is a single `"Unknown"` entry with no time, inputs or outputs:
-   `ToProcessingHistory` tests lxml attributes with `"name" in node`, which checks
-   the children. Its `EOPF-CPM` conversion entry is dropped too, as `extend_history`
-   walks only the `eoproduct` nodes and the S01 product nodes are `unknown`. We walk the
-   manifest as CPM 2.8 did and add our own `xarray-sentinel` entry.
+1. Fixed in 3.1.0: `processing_history` was a single `"Unknown"` entry with no time,
+   inputs or outputs, as `ToProcessingHistory` tested lxml attributes with
+   `"name" in node`, which checks the children. Still there: its `EOPF-CPM` conversion
+   entry is dropped, as `extend_history` walks only the `eoproduct` nodes and the S01
+   product nodes are `unknown`. We walk the manifest as CPM 2.8 did and add our own
+   `xarray-sentinel` entry.
 1. GRD `calibration` and `noise_range` `ground_range` is `pixel * range_pixel_spacing`
    of the first vector, while GRD vectors change their pixels at the sub-swath
    boundaries, which move in azimuth. In the EW GRD 28 of 38 noise range vectors differ
    from the first by up to 30 pixels (1.2 km), and a padded pixel gives a `ground_range`
    of 1.7e11 m. We keep `ground_range` as a dimension without coordinate and a 2-D
    `pixel` coordinate, padded with -1.
-1. The `polarization` labels of the VV and VH products are swapped, seen in the IW SLC,
-   the IW GRD and the StripMap GRD: the data of all the groups are stacked as VH, VV and labelled
-   `["VV", "VH"]`, so the `VH` measurement holds the VV TIFF. The HH and HV labels of
-   the EW GRDs are right. We label the data with their own polarisation.
+1. Fixed in 3.1.0: the `polarization` labels of the VV and VH products were swapped,
+   seen in the IW SLC, the IW GRD and the StripMap GRD: the data of all the groups were
+   stacked as VH, VV and labelled `["VV", "VH"]`, so the `VH` measurement held the VV
+   TIFF. The HH and HV labels of the EW GRDs were right. We label the data with their
+   own polarisation.
 1. Doppler centroid `azimuth_time` of all the swaths is the one of the first swath:
    IW2 and IW3 are 7.2 ms and 2.5 ms off their annotation, while their polynomials are
    their own. We use the annotation of the swath.
