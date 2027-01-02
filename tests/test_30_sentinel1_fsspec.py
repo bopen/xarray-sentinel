@@ -1,7 +1,9 @@
 import pathlib
+from unittest.mock import patch
 
 import fsspec
 import pytest
+import rasterio
 import xarray as xr
 
 from xarray_sentinel import sentinel1
@@ -95,16 +97,54 @@ def test_open_dataset_zip_metadata() -> None:
     assert res.sizes == {"axis": 3, "azimuth_time": 17}
 
 
-@pytest.mark.xfail
 def test_open_dataset_zip_data() -> None:
+    pytest.importorskip("rasterio", minversion="1.5")
     zip_path = (
         DATA_FOLDER
         / "S1B_IW_SLC__1SDV_20210401T052622_20210401T052650_026269_032297_EFA4.zip"
     )
     zip_urlpath = f"zip://*/manifest.safe::{zip_path}"
 
-    res = sentinel1.open_sentinel1_dataset(zip_urlpath, group="IW1/VV/0")
+    with (
+        sentinel1.open_sentinel1_dataset(zip_urlpath, group="IW1/VV/0") as res,
+        sentinel1.open_sentinel1_dataset(SLC_IW, group="IW1/VV/0") as expected,
+    ):
+        assert isinstance(res, xr.Dataset)
+        assert res.sizes == {"slant_range_time": 21632, "azimuth_time": 1501}
+        xr.testing.assert_equal(
+            res.measurement[:40, :40].load(), expected.measurement[:40, :40].load()
+        )
 
-    assert isinstance(res, xr.Dataset)
-    assert res.sizes == {"slant_range_time": 21632, "azimuth_time": 1501}
-    assert abs(res.measurement[:40, :40]).mean() >= 0
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_open_measurement_in_memory(tmp_path: pathlib.Path, cached: bool) -> None:
+    pytest.importorskip("rasterio", minversion="1.5")
+    memory = fsspec.filesystem("memory")
+    path = "/measurements/" + SLC_IW1_VV_measurement.name
+    memory.pipe(path, SLC_IW1_VV_measurement.read_bytes())
+    fs = memory
+    if cached:
+        fs = fsspec.filesystem("simplecache", fs=memory, cache_storage=str(tmp_path))
+    try:
+        with sentinel1.open_rasterio_dataarray(path, fs, chunks={}) as actual:
+            with sentinel1.open_rasterio_dataarray(
+                SLC_IW1_VV_measurement, None
+            ) as expected:
+                xr.testing.assert_equal(
+                    actual[:, :40, :40].compute(), expected[:, :40, :40].load()
+                )
+        if cached:
+            assert any(tmp_path.iterdir())
+    finally:
+        memory.rm(path)
+
+
+def test_older_rasterio_keeps_native_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rasterio, "__version__", "1.4.4")
+    fs = fsspec.filesystem("memory")
+    error = rasterio.RasterioIOError("cannot open TIFF")
+    with patch.object(xr, "open_dataarray", side_effect=error) as open_array:
+        with pytest.raises(rasterio.RasterioIOError) as caught:
+            sentinel1.open_rasterio_dataarray("/image.tiff", fs)
+    assert caught.value is error
+    open_array.assert_called_once()
